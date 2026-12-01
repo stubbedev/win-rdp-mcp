@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -129,6 +130,99 @@ func TestHandshakeAnnouncesDriveAfterLogon(t *testing.T) {
 	defer cancel2()
 	if err := d.WaitAccepted(ctx2); err == nil {
 		t.Fatal("acceptance survived a new connection's server announce")
+	}
+}
+
+func packetIDs(t *testing.T, c *capture) []uint16 {
+	t.Helper()
+	ids := make([]uint16, 0, len(c.packets))
+	for range len(c.packets) {
+		r := &reader{buf: c.take(t)}
+		r.u16()
+		ids = append(ids, r.u16())
+	}
+	return ids
+}
+
+func serverAnnounce(minor uint16, clientID uint32) []byte {
+	return packet(componentCore, packetServerAnnounce, []byte{1, 0, byte(minor), byte(minor >> 8)}, le32(clientID))
+}
+
+func TestHandshakeAnnouncesDriveOnlyAfterCapabilityExchangeAndClientIDConfirm(t *testing.T) {
+	serverCaps := packet(componentCore, packetServerCapability, []byte{0, 0, 0, 0})
+	idConfirm := packet(componentCore, packetClientIDConfirm, []byte{1, 0, 0x0D, 0}, le32(7))
+	loggedOn := packet(componentCore, packetUserLoggedOn)
+
+	cases := []struct {
+		name  string
+		minor uint16
+		order [][]byte
+	}{
+		{"logon before capabilities", 0x0D, [][]byte{loggedOn, serverCaps, idConfirm}},
+		{"logon before client id confirm", 0x0D, [][]byte{serverCaps, loggedOn, idConfirm}},
+		{"client id confirm before capabilities", 0x0D, [][]byte{idConfirm, loggedOn, serverCaps}},
+		{"logon last", 0x0D, [][]byte{serverCaps, idConfirm, loggedOn}},
+		{"rdp 5.1 server without logon", serverMinorAnnounceOK, [][]byte{idConfirm, serverCaps}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d, c, _ := newTestDrive(t)
+			d.Process(serverAnnounce(tc.minor, 7))
+			if got := packetIDs(t, c); !slices.Equal(got, []uint16{packetClientIDConfirm, packetClientName}) {
+				t.Fatalf("announce replies %x, want client id confirm and client name", got)
+			}
+			var sent []uint16
+			for i, p := range tc.order {
+				d.Process(p)
+				ids := packetIDs(t, c)
+				if i < len(tc.order)-1 && slices.Contains(ids, packetDeviceListAnnce) {
+					t.Fatalf("drive announced after step %d of %d, before the handshake completed", i+1, len(tc.order))
+				}
+				sent = append(sent, ids...)
+			}
+			if !slices.Contains(sent, packetClientCapability) {
+				t.Fatal("no client capability response")
+			}
+			if sent[len(sent)-1] != packetDeviceListAnnce {
+				t.Fatalf("packets sent %x, want the device list announce last", sent)
+			}
+			if slices.Index(sent, packetClientCapability) > slices.Index(sent, packetDeviceListAnnce) {
+				t.Fatalf("packets sent %x: drive announced before the client capabilities", sent)
+			}
+		})
+	}
+}
+
+func TestReannouncedChannelWaitsForNewCapabilityExchange(t *testing.T) {
+	d, c, _ := newTestDrive(t)
+	serverCaps := packet(componentCore, packetServerCapability, []byte{0, 0, 0, 0})
+	idConfirm := packet(componentCore, packetClientIDConfirm, []byte{1, 0, 0x0D, 0}, le32(7))
+	loggedOn := packet(componentCore, packetUserLoggedOn)
+
+	for _, p := range [][]byte{serverAnnounce(0x0D, 7), serverCaps, idConfirm, loggedOn} {
+		d.Process(p)
+	}
+	if ids := packetIDs(t, c); ids[len(ids)-1] != packetDeviceListAnnce {
+		t.Fatalf("first connection sent %x, want a device list announce last", ids)
+	}
+
+	d.Process(serverAnnounce(0x0D, 8))
+	packetIDs(t, c)
+	d.Process(loggedOn)
+	if ids := packetIDs(t, c); len(ids) != 0 {
+		t.Fatalf("re-announced channel sent %x on logon before its capability exchange, want nothing", ids)
+	}
+	d.Process(serverCaps)
+	if ids := packetIDs(t, c); !slices.Equal(ids, []uint16{packetClientCapability}) {
+		t.Fatalf("server capability answered with %x, want only the client capabilities", ids)
+	}
+	d.Process(idConfirm)
+	if ids := packetIDs(t, c); !slices.Equal(ids, []uint16{packetDeviceListAnnce}) {
+		t.Fatalf("client id confirm answered with %x, want the device list announce", ids)
+	}
+	d.Process(loggedOn)
+	if ids := packetIDs(t, c); len(ids) != 0 {
+		t.Fatalf("drive announced again: %x", ids)
 	}
 }
 

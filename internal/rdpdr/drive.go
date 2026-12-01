@@ -98,14 +98,28 @@ type Drive struct {
 	name string
 	dir  string
 
-	mu          sync.Mutex
-	root        *os.Root
-	sender      core.ChannelSender
-	serverMinor uint16
-	announced   bool
-	nextFileID  uint32
-	files       map[uint32]*openFile
-	accepted    chan struct{}
+	mu         sync.Mutex
+	root       *os.Root
+	sender     core.ChannelSender
+	handshake  handshake
+	nextFileID uint32
+	files      map[uint32]*openFile
+	accepted   chan struct{}
+}
+
+type handshake struct {
+	serverMinor  uint16
+	capsSent     bool
+	idConfirmed  bool
+	userLoggedOn bool
+	announced    bool
+}
+
+func (h handshake) readyToAnnounce() bool {
+	if h.announced || !h.capsSent || !h.idConfirmed {
+		return false
+	}
+	return h.userLoggedOn || h.serverMinor == serverMinorAnnounceOK
 }
 
 func (d *Drive) WaitAccepted(ctx context.Context) error {
@@ -191,14 +205,17 @@ func (d *Drive) processLocked(data []byte) error {
 	case packetServerAnnounce:
 		return d.onServerAnnounce(r)
 	case packetServerCapability:
-		return d.sendClientCapability()
-	case packetClientIDConfirm:
-		if d.serverMinor == serverMinorAnnounceOK {
-			return d.announceDevices()
+		if err := d.sendClientCapability(); err != nil {
+			return err
 		}
-		return nil
+		d.handshake.capsSent = true
+		return d.announceDevicesIfReady()
+	case packetClientIDConfirm:
+		d.handshake.idConfirmed = true
+		return d.announceDevicesIfReady()
 	case packetUserLoggedOn:
-		return d.announceDevices()
+		d.handshake.userLoggedOn = true
+		return d.announceDevicesIfReady()
 	case packetDeviceReply:
 		return d.onDeviceReply(r)
 	case packetDeviceIORequest:
@@ -215,8 +232,7 @@ func (d *Drive) onServerAnnounce(r *reader) error {
 		return &packetError{"server announce", r.err}
 	}
 	d.closeAllLocked()
-	d.serverMinor = minor
-	d.announced = false
+	d.handshake = handshake{serverMinor: minor}
 	select {
 	case <-d.accepted:
 		d.accepted = make(chan struct{})
@@ -265,11 +281,11 @@ func (d *Drive) sendClientCapability() error {
 	return d.send(w)
 }
 
-func (d *Drive) announceDevices() error {
-	if d.announced {
+func (d *Drive) announceDevicesIfReady() error {
+	if !d.handshake.readyToAnnounce() {
 		return nil
 	}
-	d.announced = true
+	d.handshake.announced = true
 	w := header(componentCore, packetDeviceListAnnce)
 	w.u32(1)
 	w.u32(deviceTypeFilesystem)
