@@ -1,8 +1,6 @@
 module github.com/stubbedev/win-rdp-mcp
 
-go 1.27
-
-toolchain go1.27.4
+go 1.27.5
 
 require (
 	github.com/BurntSushi/toml v1.6.0
@@ -13,10 +11,10 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/spf13/pflag v1.1.0
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.61.0
 	golang.org/x/image v0.48.0
-	golang.org/x/net v0.63.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/net v0.65.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
