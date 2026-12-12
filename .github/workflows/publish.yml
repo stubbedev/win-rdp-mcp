@@ -33,7 +33,7 @@ jobs:
 
       - uses: actions/setup-go@v7.1.0
         with:
-          go-version: stable
+          go-version-file: go.mod
 
       - name: Build
         env:
