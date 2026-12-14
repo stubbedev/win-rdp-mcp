@@ -22,7 +22,7 @@
         # vendorHash is kept current by .github/workflows/flake.yml on any
         # change to go.mod / go.sum. To refresh it by hand, run
         # `just nix-vendor-hash`.
-        vendorHash = "sha256-u8S++lYx+uVamTTqolS1Zp3CDkEXItp70cVBtDEB7OQ=";
+        vendorHash = "sha256-966IHmnoC1qxrNsJ8Hu96/YQFQHET0RYL9F5oLWtLMY=";
 
         # The version comes from the embedded package.json at runtime, so no
         # -X main.Version wiring is needed here.
