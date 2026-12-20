@@ -6,7 +6,7 @@ require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.2
 	github.com/go-ole/go-ole v1.3.0
-	github.com/google/jsonschema-go v0.4.3
+	github.com/google/jsonschema-go v0.4.4
 	github.com/lunixbochs/struc v0.0.0-20241101090106-8d528fa2c543
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/shirou/gopsutil/v4 v4.26.11
