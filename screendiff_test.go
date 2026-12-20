@@ -41,14 +41,22 @@ func TestPasteLandedInsideTheDialog(t *testing.T) {
 	area := runDialogArea(1280, 800)
 	base := fill(screen(1280, 800), image.Rect(8, 512, 435, 748), color.RGBA{240, 240, 240, 255})
 	typed := fill(base, image.Rect(85, 615, 380, 630), color.RGBA{0, 0, 0, 255})
-	if !diffScreens(base, typed, area).landedInside() {
-		t.Fatal("text appearing in the Run box was not recognised")
-	}
 	inNotepad := fill(base, image.Rect(48, 120, 700, 170), color.RGBA{0, 0, 0, 255})
-	if diffScreens(base, inNotepad, area).landedInside() {
-		t.Fatal("text appearing in another window was accepted")
-	}
-	if diffScreens(base, base, area).landedInside() {
-		t.Fatal("no change at all was accepted")
+	for _, tc := range []struct {
+		name   string
+		change screenChange
+		landed bool
+	}{
+		{"text in the Run box", diffScreens(base, typed, area), true},
+		{"text in the Run box while another window repaints", diffScreens(base, fill(typed, image.Rect(600, 100, 1200, 500), color.RGBA{255, 255, 255, 255}), area), true},
+		{"issue 37: Run box text with more change elsewhere", screenChange{inside: 4952, outside: 6361, area: 163200}, true},
+		{"text in another window", diffScreens(base, inNotepad, area), false},
+		{"text in another window while the Run caret blinks", diffScreens(base, fill(inNotepad, image.Rect(85, 615, 87, 631), color.RGBA{0, 0, 0, 255}), area), false},
+		{"text in another window while an icon in the corner repaints", diffScreens(base, fill(inNotepad, image.Rect(12, 760, 36, 784), color.RGBA{0, 120, 215, 255}), area), false},
+		{"no change", diffScreens(base, base, area), false},
+	} {
+		if got := tc.change.landedInside(); got != tc.landed {
+			t.Errorf("%s [%s]: landedInside = %v, want %v", tc.name, tc.change, got, tc.landed)
+		}
 	}
 }

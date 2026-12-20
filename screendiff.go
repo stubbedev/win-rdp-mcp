@@ -48,6 +48,7 @@ func runDialogArea(width, height int) image.Rectangle {
 const (
 	runDialogAreaWidth  = 480
 	runDialogAreaHeight = 340
+	pastedCommandPixels = 1000
 )
 
 func (c screenChange) dialogAppeared() bool {
@@ -55,7 +56,7 @@ func (c screenChange) dialogAppeared() bool {
 }
 
 func (c screenChange) landedInside() bool {
-	return c.inside >= 150 && c.outside*2 <= c.inside
+	return c.inside >= pastedCommandPixels
 }
 
 func (c screenChange) String() string {
