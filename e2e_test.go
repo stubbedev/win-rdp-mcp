@@ -93,7 +93,7 @@ func e2eImage(res *mcp.CallToolResult) ([]byte, bool) {
 	return nil, false
 }
 
-func startController(t *testing.T, target e2eTarget, agent string) e2eSession {
+func startController(t *testing.T, target e2eTarget, agent string, extra ...string) e2eSession {
 	t.Helper()
 	logPath := filepath.Join(t.ArtifactDir(), "controller.log")
 	logFile, err := os.Create(logPath)
@@ -116,6 +116,7 @@ func startController(t *testing.T, target e2eTarget, agent string) e2eSession {
 
 	args := []string{"control", "--target", target.host, "--user", target.user,
 		"--pass-file", target.passFile, "--agent-exe", agent, "--enable-all", "--debug"}
+	args = append(args, extra...)
 	if target.certSHA256 != "" {
 		args = append(args, "--tls-cert-sha256", target.certSHA256)
 	}
