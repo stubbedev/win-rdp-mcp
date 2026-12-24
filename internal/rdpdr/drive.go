@@ -1016,7 +1016,7 @@ func directoryEntry(class uint32, e listedEntry) []byte {
 	case fileBothDirectoryInformation:
 		w.u32(0)
 		w.u8(0)
-		w.u8(0)
+		// MS-FSCC 2.4.8 has a reserved byte here, but Windows fails the listing with an I/O device error if RDPDR sends it.
 		w.zeros(24)
 	}
 	w.bytes(name)

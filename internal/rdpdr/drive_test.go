@@ -435,6 +435,44 @@ func TestDeleteOnDisposition(t *testing.T) {
 	}
 }
 
+func queryDirectoryBody(class uint32, initial bool, pattern string) []byte {
+	name := encodeUTF16(pattern, true)
+	var w writer
+	w.u32(class)
+	w.u8(pick[uint8](initial, 1, 0))
+	w.u32(uint32(len(name)))
+	w.zeros(23)
+	w.bytes(name)
+	return w.buf
+}
+
+func TestQueryDirectoryPlacesTheNameWhereWindowsReadsIt(t *testing.T) {
+	for _, tc := range []struct {
+		class      uint32
+		nameOffset int
+	}{
+		{fileDirectoryInformation, 64},
+		{fileFullDirectoryInformation, 68},
+		{fileBothDirectoryInformation, 93},
+		{fileNamesInformation, 12},
+	} {
+		d, c, dir := newTestDrive(t)
+		if err := os.WriteFile(filepath.Join(dir, "a.json"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		id, _ := open(t, d, c, `\`, 0, dispositionOpen, optionDirectoryFile)
+		rep := irp(d, c, t, id, irpDirectoryControl, minorQueryDirectory, queryDirectoryBody(tc.class, true, `\*`))
+		if rep.status != statusSuccess {
+			t.Fatalf("class %d: status %s", tc.class, rep.status)
+		}
+		name := encodeUTF16("a.json", false)
+		entry := rep.body.take(int(rep.body.u32()))
+		if len(entry) != tc.nameOffset+len(name) || !bytes.Equal(entry[tc.nameOffset:], name) {
+			t.Errorf("class %d: entry of %d bytes % x, want the name at offset %d", tc.class, len(entry), entry, tc.nameOffset)
+		}
+	}
+}
+
 func TestQueryDirectoryFiltersAndOrders(t *testing.T) {
 	d, c, dir := newTestDrive(t)
 	for _, name := range []string{"b.json", "a.json", "c.tmp"} {
@@ -445,14 +483,7 @@ func TestQueryDirectoryFiltersAndOrders(t *testing.T) {
 	id, _ := open(t, d, c, `\`, 0, dispositionOpen, optionDirectoryFile)
 
 	query := func(initial bool, pattern string) ioReply {
-		name := encodeUTF16(pattern, true)
-		var w writer
-		w.u32(fileNamesInformation)
-		w.u8(map[bool]uint8{true: 1, false: 0}[initial])
-		w.u32(uint32(len(name)))
-		w.zeros(23)
-		w.bytes(name)
-		return irp(d, c, t, id, irpDirectoryControl, minorQueryDirectory, w.buf)
+		return irp(d, c, t, id, irpDirectoryControl, minorQueryDirectory, queryDirectoryBody(fileNamesInformation, initial, pattern))
 	}
 	entryName := func(rep ioReply) string {
 		rep.body.u32()
