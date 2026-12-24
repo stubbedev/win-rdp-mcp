@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,7 +32,7 @@ func e2eTargetFromEnv(t *testing.T) e2eTarget {
 		certSHA256: os.Getenv("WIN_RDP_E2E_TLS_CERT_SHA256"),
 	}
 	if target.host == "" || target.user == "" || target.passFile == "" {
-		t.Skip("set WIN_RDP_E2E_TARGET, WIN_RDP_E2E_USER and WIN_RDP_E2E_PASS_FILE to run against a Windows machine")
+		t.Fatal("set WIN_RDP_E2E_TARGET, WIN_RDP_E2E_USER and WIN_RDP_E2E_PASS_FILE to the Windows machine to run against")
 	}
 	return target
 }
@@ -82,27 +84,44 @@ func e2eText(res *mcp.CallToolResult) string {
 	return b.String()
 }
 
-func e2eHasImage(res *mcp.CallToolResult) bool {
+func e2eImage(res *mcp.CallToolResult) ([]byte, bool) {
 	for _, c := range res.Content {
 		if img, ok := c.(*mcp.ImageContent); ok && len(img.Data) > 0 {
-			return true
+			return img.Data, true
 		}
 	}
-	return false
+	return nil, false
 }
 
-func TestEndToEnd(t *testing.T) {
-	target := e2eTargetFromEnv(t)
-	dir := t.TempDir()
-	agent := buildAgent(t, dir)
+func startController(t *testing.T, target e2eTarget, agent string) e2eSession {
+	t.Helper()
+	logPath := filepath.Join(t.ArtifactDir(), "controller.log")
+	logFile, err := os.Create(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := logFile.Close(); err != nil {
+			t.Errorf("closing the controller log: %v", err)
+		}
+		if !t.Failed() {
+			return
+		}
+		log, err := os.ReadFile(logPath)
+		if err != nil {
+			t.Errorf("reading the controller log: %v", err)
+		}
+		t.Logf("controller log:\n%s", log)
+	})
 
 	args := []string{"control", "--target", target.host, "--user", target.user,
-		"--pass-file", target.passFile, "--agent-exe", agent, "--enable-all"}
+		"--pass-file", target.passFile, "--agent-exe", agent, "--enable-all", "--debug"}
 	if target.certSHA256 != "" {
 		args = append(args, "--tls-cert-sha256", target.certSHA256)
 	}
 	cmd := exec.Command(os.Args[0], args...)
 	cmd.Env = append(os.Environ(), smokeServerEnv+"=1")
+	cmd.Stderr = logFile
 	client := mcp.NewClient(&mcp.Implementation{Name: "e2e", Version: "0"}, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -110,12 +129,97 @@ func TestEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("starting the controller: %v", err)
 	}
-	defer session.Close()
 	s := e2eSession{t: t, session: session}
+	t.Cleanup(func() {
+		if err := session.Close(); err != nil {
+			t.Errorf("stopping the controller: %v", err)
+		}
+	})
+	t.Cleanup(func() {
+		if t.Failed() {
+			s.saveScreenshot(filepath.Join(t.ArtifactDir(), "failure.jpg"))
+		}
+	})
 
-	if res := s.call("Snapshot", nil); res.IsError || !e2eHasImage(res) {
+	res := s.call("Snapshot", nil)
+	if _, ok := e2eImage(res); res.IsError || !ok {
 		t.Fatalf("Snapshot: %s", e2eText(res))
 	}
+	return s
+}
+
+func (s e2eSession) saveScreenshot(path string) {
+	s.t.Helper()
+	res := s.call("Snapshot", nil)
+	img, ok := e2eImage(res)
+	if !ok {
+		s.t.Errorf("no screenshot of the failed session: %s", e2eText(res))
+		return
+	}
+	if err := os.WriteFile(path, img, 0o644); err != nil {
+		s.t.Error(err)
+	}
+}
+
+const (
+	firstLogonWait  = 5 * time.Minute
+	firstLogonRetry = 5 * time.Second
+)
+
+func (s e2eSession) awaitAgent() {
+	s.t.Helper()
+	deadline := time.Now().Add(firstLogonWait)
+	for {
+		res := s.call("GetSystemInfo", nil)
+		if !res.IsError {
+			return
+		}
+		if time.Now().After(deadline) {
+			s.t.Fatalf("the in-session agent did not start within %s of the logon: %s", firstLogonWait, e2eText(res))
+		}
+		s.t.Logf("agent not up yet: %s", e2eText(res))
+		time.Sleep(firstLogonRetry)
+	}
+}
+
+func TestEndToEndRedirectedDrive(t *testing.T) {
+	target := e2eTargetFromEnv(t)
+	agent := buildAgent(t, t.TempDir())
+	binary, err := os.ReadFile(agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := startController(t, target, agent)
+	s.awaitAgent()
+
+	who := s.ok("Shell", map[string]any{"command": "'user=' + $env:USERNAME + ' build=' + [Environment]::OSVersion.Version.Build"})
+	t.Logf("agent answered from the session: %s", who)
+	if !strings.Contains(strings.ToLower(who), "user="+strings.ToLower(target.user)+" ") {
+		t.Fatalf("Shell did not run as %s: %s", target.user, who)
+	}
+
+	listing := s.ok("Shell", map[string]any{
+		"command": "Get-ChildItem -Force -LiteralPath " + psQuote(agentUNCPath) + " | ForEach-Object { '{0} {1}' -f $_.Name, $_.Length }",
+	})
+	t.Logf("%s lists: %s", agentUNCPath, listing)
+	if want := fmt.Sprintf("%s %d", agentExeName, len(binary)); !strings.Contains(listing, want) {
+		t.Fatalf("%s does not list %q: %s", agentUNCPath, want, listing)
+	}
+
+	hash := s.ok("Shell", map[string]any{
+		"command": "(Get-FileHash -Algorithm SHA256 -LiteralPath " + psQuote(agentUNCPath+`\`+agentExeName) + ").Hash",
+		"timeout": 120,
+	})
+	if want := fmt.Sprintf("%X", sha256.Sum256(binary)); !strings.Contains(hash, want) {
+		t.Fatalf("%s read back through %s has another SHA-256 than %s: %s", agentExeName, agentUNCPath, want, hash)
+	}
+}
+
+func TestEndToEnd(t *testing.T) {
+	target := e2eTargetFromEnv(t)
+	dir := t.TempDir()
+	s := startController(t, target, buildAgent(t, dir))
+
 	if info := s.ok("GetSystemInfo", nil); !strings.Contains(info, "**Controller:**") || !strings.Contains(info, "**win-rdp-mcp:**") {
 		t.Fatalf("GetSystemInfo lacks the version lines:\n%s", info)
 	}

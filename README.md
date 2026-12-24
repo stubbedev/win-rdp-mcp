@@ -466,6 +466,10 @@ just               # list every recipe
 - **CI** — gofmt, vet (host + Windows cross), race tests (including the stdio
   smoke test), Linux/Windows/macOS builds, `.mcpb` validate, plus the suite on a
   real `windows-latest` runner.
+- **RDP end-to-end** — turns on Remote Desktop on a `windows-2025` runner (Windows
+  Server 2025, build 26100), then runs the `just e2e` tests against it over
+  loopback: the agent has to start from `\\tsclient\mcp` and answer. The
+  controller's `--debug` log is attached to the run as `rdp-e2e-evidence`.
 - **Flake** — recomputes `vendorHash` on any Go change and commits it, builds
   the flake, runs `nix flake check`, pushes the closure to the cache.
 - **Flake update** — weekly `nix flake update`, committed only if it still builds.

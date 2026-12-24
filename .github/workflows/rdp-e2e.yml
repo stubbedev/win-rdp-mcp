@@ -1,0 +1,53 @@
+name: RDP end-to-end
+
+on:
+  push:
+    branches: [master]
+    paths: &paths ['go.mod', 'go.sum', '**/*.go', 'tools.json', 'scripts/e2e/**', '.github/workflows/rdp-e2e.yml']
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rdp-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-server-26100:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      EVIDENCE_DIR: ${{ github.workspace }}\dist\e2e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Enable RDP on the runner
+        shell: powershell
+        run: ./scripts/e2e/enable-loopback-rdp.ps1
+
+      - name: Control the runner over RDP
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:EVIDENCE_DIR | Out-Null
+          go test -tags e2e -count=1 -v -failfast -run TestEndToEnd -timeout 30m -artifacts -outputdir $env:EVIDENCE_DIR .
+
+      - name: Collect Windows diagnostics
+        if: failure() && env.WIN_RDP_E2E_USER != ''
+        run: ./scripts/e2e/collect-rdp-diagnostics.ps1 -Destination "$env:EVIDENCE_DIR\windows"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: rdp-e2e-evidence
+          path: ${{ env.EVIDENCE_DIR }}
