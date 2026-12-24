@@ -2,7 +2,10 @@
 
 package rdpgfx
 
-import "unsafe"
+import (
+	"encoding/binary"
+	"unsafe"
+)
 
 // ictToBGRANEON processes n pixels (n must be a multiple of 8) converting
 // int16 YCbCr planes to packed BGRA using the ICT formula.  Implemented as
@@ -32,6 +35,6 @@ func ictToBGRA(yRow, cbRow, crRow []int16, dst []byte, n int) {
 		bv := uint32(max(0, min((cb*115992+ys)>>21, 255)))
 		gv := uint32(max(0, min((ys-cb*22527-cr*46819)>>21, 255)))
 		rv := uint32(max(0, min((cr*91916+ys)>>21, 255)))
-		*(*uint32)(unsafe.Pointer(&dst[col*4])) = bv | gv<<8 | rv<<16 | 0xFF000000
+		binary.LittleEndian.PutUint32(dst[col*4:], bv|gv<<8|rv<<16|0xFF000000)
 	}
 }

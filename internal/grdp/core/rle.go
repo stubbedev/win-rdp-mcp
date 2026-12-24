@@ -1,9 +1,11 @@
 package core
 
 import (
+	"encoding/binary"
 	"fmt"
 	"sync"
-	"unsafe"
+
+	"github.com/stubbedev/memory-go"
 )
 
 func CVAL(p *[]uint8) int {
@@ -13,7 +15,7 @@ func CVAL(p *[]uint8) int {
 }
 
 func CVAL2(p *[]uint8, v *uint16) {
-	*v = *((*uint16)(unsafe.Pointer(&(*p)[0])))
+	*v = binary.LittleEndian.Uint16(*p)
 	*p = (*p)[2:]
 }
 
@@ -296,6 +298,7 @@ func decompress2(output *[]uint8, width, height int, input []uint8, size int) bo
 		out = make([]uint16, needed)
 	}
 	defer func() { decompress2Pool.Put(out[:cap(out)]) }()
+	raw := memory.BorrowBytes(out)
 
 	var (
 		prevline, line, count            int
@@ -493,7 +496,7 @@ func decompress2(output *[]uint8, width, height int, input []uint8, size int) bo
 					if len(input) < n*2 {
 						return false
 					}
-					copy(out[x+line:x+line+n], unsafe.Slice((*uint16)(unsafe.Pointer(&input[0])), n))
+					copy(raw[2*(x+line):2*(x+line+n)], input)
 					input = input[n*2:]
 					count -= n
 					x += n

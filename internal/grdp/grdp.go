@@ -10,7 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unsafe"
+
+	"github.com/stubbedev/memory-go"
 
 	"github.com/stubbedev/win-rdp-mcp/internal/grdp/plugin"
 	"github.com/stubbedev/win-rdp-mcp/internal/grdp/plugin/cliprdr"
@@ -261,9 +262,10 @@ func (bm *Bitmap) FillRGBA(dst *image.RGBA) *image.RGBA {
 			// BGR24 (stride==3) and any other depth: scalar fallback.
 			// Write each pixel as a single 32-bit store to let the compiler
 			// vectorise the loop (avoids 4 separate byte stores per pixel).
-			for i := range n {
+			px := memory.BorrowSlice[uint32](pix[:n*4])
+			for i := range px {
 				s := i * stride
-				*(*uint32)(unsafe.Pointer(&pix[i*4])) =
+				px[i] =
 					uint32(data[s+2]) | uint32(data[s+1])<<8 | uint32(data[s])<<16 | 0xFF000000
 			}
 		}
@@ -338,9 +340,10 @@ func (bm *Bitmap) FillBGRA(dst []byte) []byte {
 			if len(data) < n*3 {
 				n = len(data) / 3
 			}
-			for i := range n {
+			px := memory.BorrowSlice[uint32](dst[:n*4])
+			for i := range px {
 				s := i * 3
-				*(*uint32)(unsafe.Pointer(&dst[i*4])) =
+				px[i] =
 					uint32(data[s]) | uint32(data[s+1])<<8 | uint32(data[s+2])<<16 | 0xFF000000
 			}
 		}

@@ -1,9 +1,9 @@
 package rdpgfx
 
 import (
+	"encoding/binary"
 	"math/rand"
 	"testing"
-	"unsafe"
 )
 
 func ictToBGRASlow(yRow, cbRow, crRow []int16, dst []byte, n int) {
@@ -15,7 +15,7 @@ func ictToBGRASlow(yRow, cbRow, crRow []int16, dst []byte, n int) {
 		bv := uint32(max(0, min((cb*115992+ys)>>21, 255)))
 		gv := uint32(max(0, min((ys-cb*22527-cr*46819)>>21, 255)))
 		rv := uint32(max(0, min((cr*91916+ys)>>21, 255)))
-		*(*uint32)(unsafe.Pointer(&dst[col*4])) = bv | gv<<8 | rv<<16 | 0xFF000000
+		binary.LittleEndian.PutUint32(dst[col*4:], bv|gv<<8|rv<<16|0xFF000000)
 	}
 }
 

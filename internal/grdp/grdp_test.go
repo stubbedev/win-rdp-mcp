@@ -1,6 +1,9 @@
 package grdp
 
-import "testing"
+import (
+	"bytes"
+	"testing"
+)
 
 // 15 bpp sources must decode as RGB555 (5-5-5), not RGB565.
 // RGB555 pure red 0x7C00, big-endian on the wire.
@@ -45,5 +48,23 @@ func TestFillBGRAUnsupportedDepth(t *testing.T) {
 	}
 	if rgba := bm.FillRGBA(nil); rgba == nil {
 		t.Fatal("FillRGBA returned nil for unsupported depth")
+	}
+}
+
+func TestFill24bpp(t *testing.T) {
+	bm := &Bitmap{Width: 3, Height: 1, BitsPerPixel: 3, Data: []byte{1, 2, 3, 4, 5, 6, 7, 8}}
+	if got, want := bm.FillBGRA(make([]byte, 12)), []byte{1, 2, 3, 0xFF, 4, 5, 6, 0xFF, 0, 0, 0, 0}; !bytes.Equal(got, want) {
+		t.Errorf("FillBGRA = %v, want %v", got, want)
+	}
+	if got, want := bm.FillRGBA(nil).Pix, []byte{3, 2, 1, 0xFF, 6, 5, 4, 0xFF, 0, 0, 0, 0}; !bytes.Equal(got, want) {
+		t.Errorf("FillRGBA = %v, want %v", got, want)
+	}
+}
+
+func BenchmarkFill24bpp(b *testing.B) {
+	bm := &Bitmap{Width: 64, Height: 64, BitsPerPixel: 3, Data: make([]byte, 64*64*3)}
+	dst := bm.FillBGRA(nil)
+	for b.Loop() {
+		dst = bm.FillBGRA(dst)
 	}
 }
