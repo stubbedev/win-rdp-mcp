@@ -93,7 +93,7 @@ func e2eImage(res *mcp.CallToolResult) ([]byte, bool) {
 	return nil, false
 }
 
-func startController(t *testing.T, target e2eTarget, agent string, extra ...string) e2eSession {
+func startController(t *testing.T, target e2eTarget, agent string) e2eSession {
 	t.Helper()
 	logPath := filepath.Join(t.ArtifactDir(), "controller.log")
 	logFile, err := os.Create(logPath)
@@ -116,7 +116,6 @@ func startController(t *testing.T, target e2eTarget, agent string, extra ...stri
 
 	args := []string{"control", "--target", target.host, "--user", target.user,
 		"--pass-file", target.passFile, "--agent-exe", agent, "--enable-all", "--debug"}
-	args = append(args, extra...)
 	if target.certSHA256 != "" {
 		args = append(args, "--tls-cert-sha256", target.certSHA256)
 	}
@@ -164,7 +163,7 @@ func (s e2eSession) saveScreenshot(path string) {
 }
 
 const (
-	firstLogonWait  = 5 * time.Minute
+	firstLogonWait  = 2 * time.Minute
 	firstLogonRetry = 5 * time.Second
 )
 
@@ -177,11 +176,22 @@ func (s e2eSession) awaitAgent() {
 			return
 		}
 		if time.Now().After(deadline) {
-			s.t.Fatalf("the in-session agent did not start within %s of the logon: %s", firstLogonWait, e2eText(res))
+			s.t.Errorf("the in-session agent did not start within %s of the logon: %s", firstLogonWait, e2eText(res))
+			s.showShareInSession()
+			s.t.FailNow()
 		}
 		s.t.Logf("agent not up yet: %s", e2eText(res))
 		time.Sleep(firstLogonRetry)
 	}
+}
+
+func (s e2eSession) showShareInSession() {
+	s.t.Helper()
+	s.ok("Shortcut", map[string]any{"keys": "win+r"})
+	s.ok("Wait", map[string]any{"seconds": 2})
+	s.ok("Type", map[string]any{"text": `cmd /k net use & net view \\tsclient & dir ` + agentUNCPath})
+	s.ok("Shortcut", map[string]any{"keys": "enter"})
+	s.ok("Wait", map[string]any{"seconds": 10})
 }
 
 func TestEndToEndRedirectedDrive(t *testing.T) {

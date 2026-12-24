@@ -42,10 +42,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path $env:EVIDENCE_DIR | Out-Null
           go test -tags e2e -count=1 -v -failfast -run TestEndToEnd -timeout 30m -artifacts -outputdir $env:EVIDENCE_DIR .
 
-      - name: Probe launching through the Run dialog
-        if: failure() && env.WIN_RDP_E2E_USER != ''
-        run: go test -tags e2e -count=1 -v -run TestLaunchProbe -timeout 10m -artifacts -outputdir $env:EVIDENCE_DIR .
-
       - name: Collect Windows diagnostics
         if: failure() && env.WIN_RDP_E2E_USER != ''
         run: ./scripts/e2e/collect-rdp-diagnostics.ps1 -Destination "$env:EVIDENCE_DIR\windows"
