@@ -12,6 +12,9 @@ $userName = 'win-rdp-e2e'
 $passwordFile = Join-Path $env:RUNNER_TEMP 'win-rdp-e2e.pass'
 $terminalServer = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server'
 $listenerKey = "$terminalServer\WinStations\RDP-Tcp"
+$auditPolicy = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit'
+$processCreation = '{0CCE922B-69AE-11D9-BED3-505054503030}'
+$processTermination = '{0CCE922C-69AE-11D9-BED3-505054503030}'
 $privacyPolicy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'
 
 function New-Password {
@@ -48,6 +51,17 @@ Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $userName
 
 New-Item -Path $privacyPolicy -Force | Out-Null
 Set-ItemProperty -Path $privacyPolicy -Name DisablePrivacyExperience -Value 1
+
+if (-not (Test-Path -LiteralPath $auditPolicy)) {
+    New-Item -Path $auditPolicy | Out-Null
+}
+Set-ItemProperty -Path $auditPolicy -Name ProcessCreationIncludeCmdLine_Enabled -Value 1
+foreach ($subcategory in $processCreation, $processTermination) {
+    auditpol.exe /set "/subcategory:$subcategory" /success:enable /failure:enable | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "auditpol could not turn on auditing for $subcategory (exit code $LASTEXITCODE)."
+    }
+}
 
 Set-NetFirewallProfile -All -Enabled True
 foreach ($protocol in 'TCP', 'UDP') {

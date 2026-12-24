@@ -282,7 +282,8 @@ The right-hand column is the matching config-file key.
     --tls-cert-sha256 HEX  trust only this server certificate    [target] tls_cert_sha256
     --tls-skip-verify      accept any server certificate (unsafe) [target] tls_skip_verify
 -c, --config PATH          config file (default: see Configuration)
--d, --debug                log RDP + bootstrap detail
+-d, --debug                log RDP + bootstrap detail, and keep a screenshot of
+                           every agent launch step in the temp directory
 -a, --enable-all           enable every tool, including destructive tier 3
 -3, --enable-tier3         enable the destructive tier 3 tools  [security] enable_tier3
 -2, --disable-tier2        disable the interactive tier 2 tools [security] disable_tier2

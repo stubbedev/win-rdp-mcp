@@ -352,6 +352,47 @@ func TestLaunchCommandNamesTheBuild(t *testing.T) {
 	}
 }
 
+func TestLaunchDiagnosisNamesTheStepThatFailed(t *testing.T) {
+	for _, tc := range []struct {
+		outcome launchOutcome
+		want    string
+	}{
+		{launchOutcome{dialogClosed: false}, "the Run dialog did not close"},
+		{launchOutcome{dialogClosed: true}, "the launch command did not run"},
+		{launchOutcome{dialogClosed: true, agentOpens: 1}, "the agent did not start or could not reach the controller"},
+		{launchOutcome{dialogClosed: false, agentOpens: 1}, "the agent did not start or could not reach the controller"},
+	} {
+		if got := tc.outcome.diagnosis(); !strings.Contains(got, tc.want) {
+			t.Errorf("%+v: diagnosis = %q, want it to say %q", tc.outcome, got, tc.want)
+		}
+	}
+}
+
+func TestLaunchFramesAreSavedInOrder(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("TMP", os.Getenv("TMPDIR"))
+	var frames launchFrames
+	frames.add("before Win+R", screen(8, 8))
+	frames.add("after Enter", screen(8, 8))
+	var names []string
+	for _, frame := range frames.take() {
+		path, err := frames.save(frame)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, filepath.Base(path))
+	}
+	if want := []string{"001-before-Win+R.png", "002-after-Enter.png"}; !slices.Equal(names, want) {
+		t.Fatalf("frames = %q, want %q", names, want)
+	}
+	if left := frames.take(); len(left) != 0 {
+		t.Fatalf("%d frames were handed out twice", len(left))
+	}
+}
+
 func TestWaitQuietReturnsAtOnceWhenIdle(t *testing.T) {
 	conn := &rdpConn{}
 	start := time.Now()

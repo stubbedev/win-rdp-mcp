@@ -59,7 +59,7 @@ func parseControlOptions(argv []string) (controlOptions, error) {
 		tlsPin      = fs.String("tls-cert-sha256", "", "trust only the RDP server TLS certificate with this SHA-256 fingerprint (hex)")
 		tlsSkip     = fs.Bool("tls-skip-verify", false, "accept any RDP server TLS certificate (insecure: exposes the password to a man in the middle)")
 		configPath  = fs.StringP("config", "c", "", "path to "+configFileName)
-		debug       = fs.BoolP("debug", "d", false, "log RDP and bootstrap detail to stderr")
+		debug       = fs.BoolP("debug", "d", false, "log RDP and bootstrap detail to stderr, and keep a screenshot of every agent launch step in the temp directory")
 		enableAll   = fs.BoolP("enable-all", "a", false, "enable every tool, including destructive tier 3")
 		enableTier3 = fs.BoolP("enable-tier3", "3", false, "enable the destructive tier 3 tools")
 		disableT2   = fs.BoolP("disable-tier2", "2", false, "disable the interactive tier 2 tools")

@@ -104,6 +104,7 @@ type Drive struct {
 	handshake  handshake
 	nextFileID uint32
 	files      map[uint32]*openFile
+	requests   map[string]int
 	accepted   chan struct{}
 }
 
@@ -134,6 +135,12 @@ func (d *Drive) WaitAccepted(ctx context.Context) error {
 	}
 }
 
+func (d *Drive) OpenRequests(rel string) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.requests[rel]
+}
+
 func NewDrive(name, dir string) (*Drive, error) {
 	if name == "" || len(name) > 7 {
 		return nil, fmt.Errorf("drive name %q must be 1 to 7 characters", name)
@@ -147,7 +154,7 @@ func NewDrive(name, dir string) (*Drive, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening redirected drive directory %s: %w", dir, err)
 	}
-	return &Drive{name: name, dir: dir, root: root, files: map[uint32]*openFile{}, accepted: make(chan struct{})}, nil
+	return &Drive{name: name, dir: dir, root: root, files: map[uint32]*openFile{}, requests: map[string]int{}, accepted: make(chan struct{})}, nil
 }
 
 func (d *Drive) Close() error {
@@ -533,6 +540,7 @@ func (d *Drive) create(req ioRequest, r *reader) (writer, string, error) {
 		return writer{}, "", &packetError{"create request", r.err}
 	}
 
+	d.requests[rel]++
 	f, info, status := d.open(rel, access, disposition, options)
 	resp := req.reply(status)
 	if status != statusSuccess {

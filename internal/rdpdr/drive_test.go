@@ -569,6 +569,21 @@ func TestEveryIRPIsCompleted(t *testing.T) {
 	}
 }
 
+func TestOpenRequestsCountsEveryAttemptPerPath(t *testing.T) {
+	d, c, dir := newTestDrive(t)
+	if err := os.WriteFile(filepath.Join(dir, "agent.exe"), []byte("MZ"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{`\`, `\agent.exe`, `\agent.exe`, `\missing.exe`} {
+		open(t, d, c, path, 0, dispositionOpen, 0)
+	}
+	for rel, want := range map[string]int{"agent.exe": 2, "missing.exe": 1, "never.exe": 0} {
+		if got := d.OpenRequests(rel); got != want {
+			t.Errorf("OpenRequests(%q) = %d, want %d", rel, got, want)
+		}
+	}
+}
+
 func TestIRPsAreLoggedWithClassPathAndStatus(t *testing.T) {
 	var logs bytes.Buffer
 	prev := slog.Default()

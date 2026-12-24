@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -283,6 +284,7 @@ type agentProxy struct {
 	link     *agentLink
 
 	launchMu      sync.Mutex
+	frames        launchFrames
 	everConnected bool
 	adoptChecked  bool
 	failedLaunch  bool
@@ -341,14 +343,21 @@ func (p *agentProxy) connection(ctx context.Context) (*agentConn, error) {
 	p.session.mu.Lock()
 	userClipboard := p.session.conn.remoteClipboardText()
 	p.session.mu.Unlock()
-	if err := p.launch(ctx, p.failedLaunch); err != nil {
+	opensBefore := p.session.drive.OpenRequests(agentExeName)
+	dialogClosed, err := p.launch(ctx, p.failedLaunch)
+	if err != nil {
 		p.failedLaunch = true
 		return nil, err
 	}
 	c, err := p.link.wait(ctx, agentStartWait)
 	if err != nil {
 		p.failedLaunch = true
-		return nil, fmt.Errorf("%w (the Run-dialog launch failed, or Defender blocked the agent)", err)
+		outcome := launchOutcome{dialogClosed: dialogClosed, agentOpens: p.session.drive.OpenRequests(agentExeName) - opensBefore}
+		p.session.mu.Lock()
+		p.frames.add("no agent connected", p.session.conn.capture())
+		p.session.mu.Unlock()
+		p.saveFrames()
+		return nil, fmt.Errorf("%w: %s", err, outcome.diagnosis())
 	}
 	p.everConnected, p.failedLaunch = true, false
 	if err := c.restoreClipboard(ctx, userClipboard); err != nil {
@@ -357,16 +366,31 @@ func (p *agentProxy) connection(ctx context.Context) (*agentConn, error) {
 	return c, nil
 }
 
-func (p *agentProxy) launch(ctx context.Context, dismissLeftovers bool) error {
+type launchOutcome struct {
+	dialogClosed bool
+	agentOpens   int
+}
+
+func (o launchOutcome) diagnosis() string {
+	switch {
+	case o.agentOpens > 0:
+		return fmt.Sprintf(`the session opened %s\%s, but the agent did not start or could not reach the controller (Defender or an application control policy may have stopped it)`, agentUNCPath, agentExeName)
+	case !o.dialogClosed:
+		return "the Run dialog did not close after Enter, so Windows did not take the launch command"
+	}
+	return fmt.Sprintf(`the Run dialog closed after Enter, but the session never opened %s\%s, so the launch command did not run (Defender or a policy may have blocked it)`, agentUNCPath, agentExeName)
+}
+
+func (p *agentProxy) launch(ctx context.Context, dismissLeftovers bool) (dialogClosed bool, err error) {
 	acceptCtx, cancel := context.WithTimeout(ctx, driveAcceptWait)
-	err := p.session.drive.WaitAccepted(acceptCtx)
+	err = p.session.drive.WaitAccepted(acceptCtx)
 	cancel()
 	if err != nil {
-		return fmt.Errorf("the session did not accept the redirected drive within %s (is drive redirection disabled on the target?): %w", driveAcceptWait, err)
+		return false, fmt.Errorf("the session did not accept the redirected drive within %s (is drive redirection disabled on the target?): %w", driveAcceptWait, err)
 	}
 	dst := filepath.Join(p.session.workdir, agentExeName)
 	if err := copyFile(p.agentExe, dst); err != nil {
-		return fmt.Errorf("staging the agent %s onto the redirected drive: %w", p.agentExe, err)
+		return false, fmt.Errorf("staging the agent %s onto the redirected drive: %w", p.agentExe, err)
 	}
 
 	launch := p.launchCommand()
@@ -374,7 +398,7 @@ func (p *agentProxy) launch(ctx context.Context, dismissLeftovers bool) error {
 	_, err = p.session.withInput(ctx, func(in *desktopInput) (toolResult, error) {
 		var err error
 		for try := range runDialogTries {
-			err = p.runInSession(ctx, in, launch, dismissLeftovers || try > 0)
+			dialogClosed, err = p.runInSession(ctx, in, launch, dismissLeftovers || try > 0)
 			if !errors.Is(err, errRunDialogNotShown) {
 				break
 			}
@@ -382,9 +406,9 @@ func (p *agentProxy) launch(ctx context.Context, dismissLeftovers bool) error {
 		return toolResult{}, err
 	})
 	if err != nil {
-		return fmt.Errorf("launching the agent through the Run dialog: %w", err)
+		return false, fmt.Errorf("launching the agent through the Run dialog: %w", err)
 	}
-	return nil
+	return dialogClosed, nil
 }
 
 var (
@@ -392,41 +416,115 @@ var (
 	errPasteMissedRunBox = errors.New("the pasted command did not appear in the Run dialog, so Enter was not pressed")
 )
 
-func (p *agentProxy) runInSession(ctx context.Context, in *desktopInput, command string, dismissLeftovers bool) error {
+func (p *agentProxy) runInSession(ctx context.Context, in *desktopInput, command string, dismissLeftovers bool) (dialogClosed bool, err error) {
 	conn := p.session.conn
 	area := runDialogArea(p.session.size.width, p.session.size.height)
 	settle := func() { conn.waitQuiet(ctx, captureQuiet, runDialogSettle, false) }
+	defer p.saveFrames()
 	if dismissLeftovers {
+		p.frames.add("before Esc", conn.capture())
 		painted := conn.lastPaint.Load()
 		if err := in.press(keyEsc); err != nil {
-			return err
+			return false, err
 		}
 		conn.waitPaintAfter(ctx, painted, runDialogSettle)
 		settle()
 	}
 
 	beforeRun := conn.capture()
+	p.frames.add("before Win+R", beforeRun)
 	if err := in.press(keyWin, keyR); err != nil {
-		return err
+		return false, err
 	}
-	_, change := awaitScreen(ctx, conn, beforeRun, area, screenChange.dialogAppeared)
+	shown, change := awaitScreen(ctx, conn, beforeRun, area, screenChange.dialogAppeared)
+	p.frames.add("after Win+R", shown)
+	slog.Info("agent launch: pressed Win+R", "dialog", change.dialogAppeared(), "change", change)
 	if !change.dialogAppeared() {
-		return fmt.Errorf("%w [%s]", errRunDialogNotShown, change)
+		return false, fmt.Errorf("%w [%s]", errRunDialogNotShown, change)
 	}
 	settle()
 	beforePaste := conn.capture()
 
 	if err := in.paste(ctx, command); err != nil {
-		return err
+		p.frames.add("paste failed", conn.capture())
+		return false, err
 	}
-	if _, change := awaitScreen(ctx, conn, beforePaste, area, screenChange.landedInside); !change.landedInside() {
-		return fmt.Errorf("%w [%s]", errPasteMissedRunBox, change)
+	pasted, change := awaitScreen(ctx, conn, beforePaste, area, screenChange.landedInside)
+	p.frames.add("after paste", pasted)
+	slog.Info("agent launch: pasted the command", "landed", change.landedInside(), "change", change)
+	if !change.landedInside() {
+		return false, fmt.Errorf("%w [%s]", errPasteMissedRunBox, change)
 	}
 	settle()
 	if err := in.press(keyDel); err != nil {
-		return err
+		return false, err
 	}
-	return in.press(keyEnter)
+	beforeEnter := conn.capture()
+	p.frames.add("before Enter", beforeEnter)
+	if err := in.press(keyEnter); err != nil {
+		return false, err
+	}
+	ran, change := awaitScreen(ctx, conn, beforeEnter, area, screenChange.dialogToggled)
+	p.frames.add("after Enter", ran)
+	slog.Info("agent launch: pressed Enter", "dialogClosed", change.dialogToggled(), "change", change)
+	return change.dialogToggled(), nil
+}
+
+func (p *agentProxy) saveFrames() {
+	frames := p.frames.take()
+	if !p.session.debug {
+		return
+	}
+	for _, frame := range frames {
+		path, err := p.frames.save(frame)
+		if err != nil {
+			slog.Warn("agent launch: saving a screenshot", "step", frame.step, "err", err)
+			return
+		}
+		slog.Info("agent launch: screenshot", "step", frame.step, "at", frame.at.UTC(), "path", path)
+	}
+}
+
+type launchFrame struct {
+	step  string
+	at    time.Time
+	image image.Image
+}
+
+type launchFrames struct {
+	pending []launchFrame
+	dir     string
+	saved   int
+}
+
+func (f *launchFrames) add(step string, img image.Image) {
+	f.pending = append(f.pending, launchFrame{step: step, at: time.Now(), image: img})
+}
+
+func (f *launchFrames) take() []launchFrame {
+	frames := f.pending
+	f.pending = nil
+	return frames
+}
+
+func (f *launchFrames) save(frame launchFrame) (string, error) {
+	if f.dir == "" {
+		dir, err := os.MkdirTemp("", "win-rdp-mcp-launch-")
+		if err != nil {
+			return "", fmt.Errorf("creating the launch screenshot directory: %w", err)
+		}
+		f.dir = dir
+	}
+	data, err := pngBytes(frame.image)
+	if err != nil {
+		return "", fmt.Errorf("encoding the %q screenshot: %w", frame.step, err)
+	}
+	f.saved++
+	path := filepath.Join(f.dir, fmt.Sprintf("%03d-%s.png", f.saved, strings.ReplaceAll(frame.step, " ", "-")))
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return "", fmt.Errorf("writing the %q screenshot: %w", frame.step, err)
+	}
+	return path, nil
 }
 
 func (p *agentProxy) transfer(ctx context.Context, tool string, args arguments) (toolResult, error) {

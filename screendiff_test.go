@@ -37,6 +37,22 @@ func TestDialogAppearedInTheRunCorner(t *testing.T) {
 	}
 }
 
+func TestDialogToggledWhateverRepaintsElsewhere(t *testing.T) {
+	desktop := screen(1280, 800)
+	area := runDialogArea(1280, 800)
+	withRun := fill(desktop, image.Rect(8, 512, 435, 748), color.RGBA{240, 240, 240, 255})
+	withConsole := fill(desktop, image.Rect(500, 50, 1200, 450), color.RGBA{12, 12, 12, 255})
+	if !diffScreens(withRun, desktop, area).dialogToggled() {
+		t.Error("a Run dialog that closed was not recognised")
+	}
+	if !diffScreens(withRun, withConsole, area).dialogToggled() {
+		t.Error("a Run dialog that closed as a console opened was not recognised")
+	}
+	if diffScreens(withRun, withRun, area).dialogToggled() {
+		t.Error("a Run dialog that stayed open counted as closed")
+	}
+}
+
 func TestPasteLandedInsideTheDialog(t *testing.T) {
 	area := runDialogArea(1280, 800)
 	base := fill(screen(1280, 800), image.Rect(8, 512, 435, 748), color.RGBA{240, 240, 240, 255})

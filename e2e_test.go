@@ -120,7 +120,8 @@ func startController(t *testing.T, target e2eTarget, agent string) e2eSession {
 		args = append(args, "--tls-cert-sha256", target.certSHA256)
 	}
 	cmd := exec.Command(os.Args[0], args...)
-	cmd.Env = append(os.Environ(), smokeServerEnv+"=1")
+	evidence := t.ArtifactDir()
+	cmd.Env = append(os.Environ(), smokeServerEnv+"=1", "TMP="+evidence, "TMPDIR="+evidence)
 	cmd.Stderr = logFile
 	client := mcp.NewClient(&mcp.Implementation{Name: "e2e", Version: "0"}, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

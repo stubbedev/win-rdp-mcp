@@ -51,8 +51,12 @@ const (
 	pastedCommandPixels = 1000
 )
 
+func (c screenChange) dialogToggled() bool {
+	return c.area > 0 && c.inside*10 >= c.area*3
+}
+
 func (c screenChange) dialogAppeared() bool {
-	return c.area > 0 && c.inside*10 >= c.area*3 && c.outside*10 <= c.inside
+	return c.dialogToggled() && c.outside*10 <= c.inside
 }
 
 func (c screenChange) landedInside() bool {
