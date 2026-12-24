@@ -7,6 +7,7 @@ Set-StrictMode -Version Latest
 $testedBuild = 26100
 $rdpPort = 3389
 $listenerWait = [TimeSpan]::FromSeconds(90)
+$beyondLoopback = '1.0.0.0-126.255.255.255', '128.0.0.0-255.255.255.255', '::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'
 $userName = 'win-rdp-e2e'
 $passwordFile = Join-Path $env:RUNNER_TEMP 'win-rdp-e2e.pass'
 $terminalServer = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server'
@@ -51,7 +52,7 @@ Set-ItemProperty -Path $privacyPolicy -Name DisablePrivacyExperience -Value 1
 Set-NetFirewallProfile -All -Enabled True
 foreach ($protocol in 'TCP', 'UDP') {
     New-NetFirewallRule -DisplayName "Block $protocol $rdpPort from the network" -Direction Inbound -Action Block `
-        -Protocol $protocol -LocalPort $rdpPort -InterfaceAlias (Get-NetAdapter).Name | Out-Null
+        -Protocol $protocol -LocalPort $rdpPort -RemoteAddress $beyondLoopback | Out-Null
 }
 
 Set-ItemProperty -Path $listenerKey -Name UserAuthentication -Value 1
