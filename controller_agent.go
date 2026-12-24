@@ -378,7 +378,7 @@ func (o launchOutcome) diagnosis() string {
 	case !o.dialogClosed:
 		return "the Run dialog did not close after Enter, so Windows did not take the launch command"
 	}
-	return fmt.Sprintf(`the Run dialog closed after Enter, but the session never opened %s\%s, so the launch command did not run (Defender or a policy may have blocked it)`, agentUNCPath, agentExeName)
+	return fmt.Sprintf(`the Run dialog closed after Enter, but the session never opened %s\%s: most likely the session could not reach the redirected drive`, agentUNCPath, agentExeName)
 }
 
 func (p *agentProxy) launch(ctx context.Context, dismissLeftovers bool) (dialogClosed bool, err error) {

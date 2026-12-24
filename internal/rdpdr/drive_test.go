@@ -106,8 +106,8 @@ func TestHandshakeAnnouncesDriveAfterLogon(t *testing.T) {
 		t.Fatalf("dos name %q, want mcp", dos)
 	}
 	fullName := ann.take(int(ann.u32()))
-	if want := []byte{'m', 0, 'c', 0, 'p', 0, 0, 0}; !bytes.Equal(fullName, want) {
-		t.Fatalf("device data % x, want the null-terminated UTF-16 name % x", fullName, want)
+	if want := []byte("mcp\x00"); !bytes.Equal(fullName, want) {
+		t.Fatalf("device data % x, want the null-terminated 8-bit name % x", fullName, want)
 	}
 
 	d.Process(packet(componentCore, packetUserLoggedOn))

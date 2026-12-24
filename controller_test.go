@@ -358,7 +358,7 @@ func TestLaunchDiagnosisNamesTheStepThatFailed(t *testing.T) {
 		want    string
 	}{
 		{launchOutcome{dialogClosed: false}, "the Run dialog did not close"},
-		{launchOutcome{dialogClosed: true}, "the launch command did not run"},
+		{launchOutcome{dialogClosed: true}, "the session could not reach the redirected drive"},
 		{launchOutcome{dialogClosed: true, agentOpens: 1}, "the agent did not start or could not reach the controller"},
 		{launchOutcome{dialogClosed: false, agentOpens: 1}, "the agent did not start or could not reach the controller"},
 	} {
